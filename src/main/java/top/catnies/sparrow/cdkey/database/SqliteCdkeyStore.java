@@ -112,13 +112,13 @@ public final class SqliteCdkeyStore implements AutoCloseable {
             CdkeyActor actor = request.actor();
             Long id = this.one(this.database, """
                     INSERT INTO cdkey_definitions (
-                        kind, identifier, commands_json, starts_at, ends_at, total_limit, player_limit, permission,
+                        kind, identifier, commands_json, starts_at, ends_at, total_limit, player_limit, permission, conditions_json,
                         creator_uuid, creator_name, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT (kind, identifier) DO NOTHING
                     RETURNING id
                     """, row -> row.getLong(1), request.kind().key(), request.identifier(), CdkeyJson.writeCommands(rules.commands()),
-                    rules.startsAt(), rules.endsAt(), rules.totalLimit(), rules.playerLimit(), rules.permission(),
+                    rules.startsAt(), rules.endsAt(), rules.totalLimit(), rules.playerLimit(), rules.permission(), CdkeyJson.writeConditions(rules.conditions()),
                     actor.uuid().toString(), actor.name(), request.now(), request.now());
             if (id == null) return new CdkeyWriteResult(CdkeyWriteResult.Status.DUPLICATE_IDENTIFIER, null);
             CdkeyDefinition definition = new CdkeyDefinition(id, request.kind(), request.identifier(), rules, 0, 1, actor, request.now(), request.now());
@@ -143,10 +143,10 @@ public final class SqliteCdkeyStore implements AutoCloseable {
             this.update("""
                     UPDATE cdkey_definitions
                     SET commands_json = ?, starts_at = ?, ends_at = ?, total_limit = ?, player_limit = ?,
-                        permission = ?, version = version + 1, updated_at = ?
+                        permission = ?, conditions_json = ?, version = version + 1, updated_at = ?
                     WHERE id = ?
                     """, CdkeyJson.writeCommands(rules.commands()), rules.startsAt(), rules.endsAt(), rules.totalLimit(),
-                    rules.playerLimit(), rules.permission(), request.now(), request.id());
+                    rules.playerLimit(), rules.permission(), CdkeyJson.writeConditions(rules.conditions()), request.now(), request.id());
             CdkeyDefinition updated = new CdkeyDefinition(
                     current.id(), current.kind(), current.identifier(), rules, current.usedCount(),
                     current.version() + 1, current.creator(), current.createdAt(), request.now()
@@ -245,7 +245,7 @@ public final class SqliteCdkeyStore implements AutoCloseable {
         }
         // 事务留在存储线程. 主线程只检查玩家及派发命令, 派发前的拒绝无需写入核销数据.
         CdkeyDispatchResult dispatched = action.dispatch(definition).join();
-        if (dispatched.status() != CdkeyRedeemResult.Status.SUCCESS) return new CdkeyRedeemResult(dispatched.status(), null);
+        if (dispatched.status() != CdkeyRedeemResult.Status.SUCCESS) return new CdkeyRedeemResult(dispatched.status(), null, dispatched.reason());
         // 一起提交单码状态, 两类计数和历史, 快照保留本次实际采用的规则.
         if (token != null) {
             this.update("UPDATE cdkey_keys SET redeemed_at = ? WHERE batch_id = ? AND ordinal = ?", dispatched.redeemedAt(), token.batchId(), token.ordinal());
@@ -514,7 +514,8 @@ public final class SqliteCdkeyStore implements AutoCloseable {
     private CdkeyDefinition mapDefinition(@NotNull ResultSet row) throws SQLException {
         CdkeyRules rules = new CdkeyRules(
                 CdkeyJson.readCommands(row.getString("commands_json")), row.getLong("starts_at"), row.getLong("ends_at"),
-                row.getLong("total_limit"), row.getLong("player_limit"), row.getString("permission")
+                row.getLong("total_limit"), row.getLong("player_limit"), row.getString("permission"),
+                CdkeyJson.readConditions(row.getString("conditions_json"))
         );
         CdkeyActor creator = new CdkeyActor(UUID.fromString(row.getString("creator_uuid")), row.getString("creator_name"));
         return new CdkeyDefinition(

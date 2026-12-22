@@ -72,6 +72,7 @@ public enum Messages {
     COMMANDS,
     COMMAND_HINT,
     PERMISSION,
+    CONDITIONS,
     EDIT,
     SAVE,
     CREATE,
@@ -79,6 +80,8 @@ public enum Messages {
     INVALID_DATE,
     INVALID_RANGE,
     INVALID_LIMIT,
+    INVALID_CONDITION("line"),
+    PLACEHOLDER_API_MISSING,
     INVALID_FORM,
     DUPLICATE,
     NOT_FOUND,
@@ -139,6 +142,8 @@ public enum Messages {
     REDEEM_TOTAL_LIMIT,
     REDEEM_PLAYER_LIMIT,
     REDEEM_ALREADY_USED,
+    REDEEM_CONDITION_NOT_MET,
+    REDEEM_CONDITION_REASON("reason"),
     REDEEM_UNAVAILABLE,
     REDEEM_LEFT,
     FIELD("label", "value"),
@@ -152,11 +157,13 @@ public enum Messages {
     FORM_START_LABEL,
     FORM_END_LABEL,
     FORM_PERMISSION_LABEL,
+    FORM_CONDITIONS_LABEL,
     CODE_HINT,
     GIFT_HINT,
     START_HINT("zone"),
     END_HINT("zone"),
-    PERMISSION_HINT;
+    PERMISSION_HINT,
+    CONDITIONS_HINT;
 
     private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
     private static Map<Messages, String> templates;
@@ -208,8 +215,8 @@ public enum Messages {
     }
 
     @NotNull
-    public static Component redeem(@NotNull CdkeyRedeemResult.Status status) {
-        return switch (status) {
+    public static Component redeem(@NotNull CdkeyRedeemResult result) {
+        return switch (result.status()) {
             case SUCCESS -> REDEEM_SUCCESS.text();
             case UNKNOWN_CODE -> REDEEM_UNKNOWN.text();
             case NOT_STARTED -> REDEEM_NOT_STARTED.text();
@@ -218,6 +225,7 @@ public enum Messages {
             case PLAYER_LIMIT -> REDEEM_PLAYER_LIMIT.text();
             case ALREADY_USED -> REDEEM_ALREADY_USED.text();
             case NO_PERMISSION -> DENIED.text();
+            case CONDITION_NOT_MET -> result.reason() == null ? REDEEM_CONDITION_NOT_MET.text() : REDEEM_CONDITION_REASON.text(result.reason());
             case UNAVAILABLE -> REDEEM_UNAVAILABLE.text();
             case LEFT -> REDEEM_LEFT.text();
         };

@@ -12,6 +12,8 @@ import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
 import top.catnies.sparrow.cdkey.CdkeyService;
 import top.catnies.sparrow.cdkey.SparrowCdkeyPlugin;
+import top.catnies.sparrow.cdkey.hook.PlaceholderHook;
+import top.catnies.sparrow.cdkey.model.CdkeyCondition;
 import top.catnies.sparrow.cdkey.model.CdkeyDefinition;
 import top.catnies.sparrow.cdkey.model.CdkeyKind;
 import top.catnies.sparrow.cdkey.model.CdkeyRules;
@@ -30,7 +32,7 @@ final class CdkeyEditDialog {
     void create(Player viewer, CdkeyKind kind, Runnable back) {
         ZoneId zone = SparrowCdkeyPlugin.instance().settings().timeZone();
         String now = DialogKit.time(System.currentTimeMillis());
-        Draft draft = new Draft(kind, null, zone, "", "", kind == CdkeyKind.CODE ? "-1" : "1", now, now, "");
+        Draft draft = new Draft(kind, null, zone, "", "", kind == CdkeyKind.CODE ? "-1" : "1", now, now, "", "");
         this.form(viewer, draft, null, back);
     }
 
@@ -45,7 +47,8 @@ final class CdkeyEditDialog {
                 Long.toString(definition.kind() == CdkeyKind.CODE ? rules.totalLimit() : rules.playerLimit()),
                 DialogKit.time(rules.startsAt()),
                 rules.endsAt() == -1 ? "" : DialogKit.time(rules.endsAt()),
-                rules.permission()
+                rules.permission(),
+                DialogKit.conditions(rules)
         );
         this.form(viewer, draft, null, back);
     }
@@ -88,6 +91,12 @@ final class CdkeyEditDialog {
         inputs.add(this.input("starts", startLabel, draft.starts(), 16));
         inputs.add(this.input("ends", endLabel, draft.ends(), 16));
         inputs.add(this.input("permission", permissionLabel, draft.permission(), 512));
+        inputs.add(DialogInput.text("conditions", DialogKit.inputLabel(Messages.FORM_CONDITIONS_LABEL.text(), Messages.CONDITIONS_HINT.text()))
+                .initial(draft.conditions())
+                .maxLength(4096)
+                .width(DialogKit.TEXT_WIDTH)
+                .multiline(TextDialogInput.MultilineOptions.create(null, 64))
+                .build());
         ActionButton save = ActionButton.create(
                 (editing ? Messages.SAVE.text() : Messages.CREATE.text()),
                 null,
@@ -116,7 +125,7 @@ final class CdkeyEditDialog {
         try {
             rules = draft.rules();
         } catch (InputError exception) {
-            this.form(viewer, draft, exception.message.text(), back);
+            this.form(viewer, draft, exception.message, back);
             return;
         }
         CdkeyService service = SparrowCdkeyPlugin.instance().service();
@@ -183,7 +192,8 @@ final class CdkeyEditDialog {
             String limit,
             String starts,
             String ends,
-            String permission
+            String permission,
+            String conditions
     ) {
 
         private Draft read(DialogResponseView response) {
@@ -196,7 +206,8 @@ final class CdkeyEditDialog {
                     this.value(response, "limit"),
                     this.value(response, "starts"),
                     this.value(response, "ends"),
-                    this.value(response, "permission")
+                    this.value(response, "permission"),
+                    this.value(response, "conditions")
             );
         }
 
@@ -216,7 +227,28 @@ final class CdkeyEditDialog {
             long start = this.date(this.starts, this.original == null ? null : this.original.rules().startsAt(), System.currentTimeMillis());
             long end = this.date(this.ends, this.original == null ? null : this.original.rules().endsAt(), -1);
             if (end != -1 && end <= start) throw new InputError(Messages.INVALID_RANGE);
-            return new CdkeyRules(List.of(this.commands), start, end, this.kind == CdkeyKind.CODE ? count : -1, this.kind == CdkeyKind.CODE ? 1 : count, this.permission);
+            return new CdkeyRules(
+                    List.of(this.commands),
+                    start,
+                    end,
+                    this.kind == CdkeyKind.CODE ? count : -1,
+                    this.kind == CdkeyKind.CODE ? 1 : count,
+                    this.permission,
+                    this.parseConditions()
+            );
+        }
+
+        private List<CdkeyCondition> parseConditions() {
+            List<CdkeyCondition> parsed = new ArrayList<>();
+            for (String line : this.conditions.lines().map(String::strip).filter(text -> !text.isEmpty()).toList()) {
+                try {
+                    parsed.add(CdkeyCondition.parse(line));
+                } catch (IllegalArgumentException exception) {
+                    throw new InputError(Messages.INVALID_CONDITION, line);
+                }
+            }
+            if (!parsed.isEmpty() && !PlaceholderHook.available()) throw new InputError(Messages.PLACEHOLDER_API_MISSING);
+            return parsed;
         }
 
         private long date(String value, @Nullable Long original, long empty) {
@@ -235,10 +267,10 @@ final class CdkeyEditDialog {
     }
 
     private static final class InputError extends IllegalArgumentException {
-        private final Messages message;
+        private final Component message;
 
-        private InputError(Messages message) {
-            this.message = message;
+        private InputError(Messages message, Object... values) {
+            this.message = message.text(values);
         }
     }
 }

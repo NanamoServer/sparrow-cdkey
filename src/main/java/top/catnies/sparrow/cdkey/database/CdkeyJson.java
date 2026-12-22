@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import top.catnies.sparrow.cdkey.model.CdkeyCondition;
 import top.catnies.sparrow.cdkey.model.CdkeyKind;
 import top.catnies.sparrow.cdkey.model.CdkeyRules;
 import top.catnies.sparrow.cdkey.model.CdkeySnapshot;
@@ -14,10 +15,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 保存控制台命令模板和兑换时的规则快照. 两类记录共用版本号, 读取时按各自的字段还原.
+ * 保存控制台命令模板, 变量条件和兑换时的规则快照. 各类记录共用版本号, 读取时按各自的字段还原.
  */
 final class CdkeyJson {
-    private static final int SCHEMA_VERSION = 1; // 命令封装与兑换快照的 JSON 格式版本
+    private static final int SCHEMA_VERSION = 1; // 命令, 变量条件与兑换快照的 JSON 格式版本
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create(); // 保留模板和派发命令中的尖括号
 
     private CdkeyJson() {
@@ -49,6 +50,31 @@ final class CdkeyJson {
     }
 
     /**
+     * 将变量条件写入带格式版本的 JSON, 每条条件保存为表单文本.
+     *
+     * @param conditions 按检查顺序排列的条件
+     * @return 数据库 conditions_json 的内容
+     */
+    @NotNull
+    static String writeConditions(@NotNull List<CdkeyCondition> conditions) {
+        JsonObject json = envelope();
+        json.add("conditions", writeConditionTexts(conditions));
+        return GSON.toJson(json);
+    }
+
+    /**
+     * 从数据库格式还原变量条件.
+     *
+     * @param value conditions_json 的内容
+     * @return 不可变的条件列表
+     * @throws IllegalArgumentException 格式版本不受支持时抛出
+     */
+    @NotNull
+    static List<CdkeyCondition> readConditions(@NotNull String value) {
+        return readConditionTexts(readEnvelope(value).getAsJsonArray("conditions"));
+    }
+
+    /**
      * 写入一次兑换采用的规则及解析后的命令.
      *
      * @param snapshot 兑换时固定的规则快照
@@ -67,6 +93,7 @@ final class CdkeyJson {
         json.addProperty("total_limit", rules.totalLimit());
         json.addProperty("player_limit", rules.playerLimit());
         json.addProperty("permission", rules.permission());
+        json.add("conditions", writeConditionTexts(rules.conditions()));
         json.add("commands", writeStrings(rules.commands()));
         json.add("resolved_commands", writeStrings(snapshot.resolvedCommands()));
         return GSON.toJson(json);
@@ -88,7 +115,8 @@ final class CdkeyJson {
                 json.get("ends_at").getAsLong(),
                 json.get("total_limit").getAsLong(),
                 json.get("player_limit").getAsLong(),
-                json.get("permission").getAsString()
+                json.get("permission").getAsString(),
+                readConditionTexts(json.getAsJsonArray("conditions"))
         );
         return new CdkeySnapshot(
                 json.get("definition_id").getAsLong(),
@@ -125,6 +153,16 @@ final class CdkeyJson {
         int version = json.get("schema_version").getAsInt();
         if (version != SCHEMA_VERSION) throw new IllegalArgumentException("Unsupported CDKEY JSON version: " + version);
         return json;
+    }
+
+    @NotNull
+    private static JsonArray writeConditionTexts(@NotNull List<CdkeyCondition> conditions) {
+        return writeStrings(conditions.stream().map(CdkeyCondition::text).toList());
+    }
+
+    @NotNull
+    private static List<CdkeyCondition> readConditionTexts(@NotNull JsonArray array) {
+        return readStrings(array).stream().map(CdkeyCondition::parse).toList();
     }
 
     /**

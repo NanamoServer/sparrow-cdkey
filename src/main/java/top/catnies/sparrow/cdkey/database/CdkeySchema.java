@@ -36,6 +36,7 @@ final class CdkeySchema {
                         player_limit INTEGER NOT NULL CHECK (player_limit >= -1),
                         used_count INTEGER NOT NULL DEFAULT 0 CHECK (used_count >= 0),
                         permission TEXT NOT NULL,
+                        conditions_json TEXT NOT NULL,
                         version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
                         creator_uuid TEXT NOT NULL,
                         creator_name TEXT NOT NULL,

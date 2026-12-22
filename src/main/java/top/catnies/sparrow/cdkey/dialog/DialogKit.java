@@ -14,6 +14,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
 import org.jetbrains.annotations.Nullable;
 import top.catnies.sparrow.cdkey.SparrowCdkeyPlugin;
+import top.catnies.sparrow.cdkey.model.CdkeyCondition;
 import top.catnies.sparrow.cdkey.model.CdkeyKind;
 import top.catnies.sparrow.cdkey.model.CdkeyRules;
 import top.catnies.sparrow.cdkey.request.CdkeyDefinitionQuery.TimeState;
@@ -23,6 +24,7 @@ import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.time.format.ResolverStyle;
 import java.util.List;
+import java.util.stream.Collectors;
 
 final class DialogKit {
     static final TextColor AMBER = TextColor.color(0xFFE3A3);
@@ -69,9 +71,14 @@ final class DialogKit {
                         field(Messages.END.text(), rules.endsAt() == -1 ? Messages.UNLIMITED.text() : time(rules.endsAt())),
                         field(Messages.ZONE.text(), SparrowCdkeyPlugin.instance().settings().timeZone().getId()),
                         field(limitLabel, unlimited(limit)),
-                        field(Messages.PERMISSION.text(), rules.permission().isEmpty() ? Messages.NONE.text() : rules.permission())
+                        field(Messages.PERMISSION.text(), rules.permission().isEmpty() ? Messages.NONE.text() : rules.permission()),
+                        field(Messages.CONDITIONS.text(), rules.conditions().isEmpty() ? Messages.NONE.text() : "\n" + conditions(rules))
                 )
         );
+    }
+
+    static String conditions(CdkeyRules rules) {
+        return rules.conditions().stream().map(CdkeyCondition::text).collect(Collectors.joining("\n"));
     }
 
     static DialogBody rows(List<Component> lines) {

@@ -1,5 +1,6 @@
 import io.papermc.paperweight.userdev.ReobfArtifactConfiguration
 import net.minecrell.pluginyml.bukkit.BukkitPluginDescription
+import net.minecrell.pluginyml.paper.PaperPluginDescription
 
 plugins {
     java
@@ -14,11 +15,13 @@ version = "1.0.0"
 repositories {
     mavenCentral()
     maven("https://repo.papermc.io/repository/maven-public/")
+    maven("https://repo.helpch.at/releases/") // PlaceholderAPI
 }
 
 dependencies {
     paperweight.paperDevBundle("1.21.11-R0.1-20251209.165129-1")
     compileOnly("org.xerial:sqlite-jdbc:3.49.1.0") { isTransitive = false }
+    compileOnly("me.clip:placeholderapi:2.12.3") { isTransitive = false }
 }
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
@@ -34,6 +37,12 @@ paper {
     main = "top.catnies.sparrow.cdkey.SparrowCdkeyPlugin"
     apiVersion = "1.21.11"
     description = "Local CDKEY management and redemption for Paper."
+    serverDependencies {
+        register("PlaceholderAPI") {
+            required = false
+            load = PaperPluginDescription.RelativeLoadOrder.BEFORE
+        }
+    }
     permissions {
         register("sparrow.command.cdkey.view") {
             description = "View CDKEY definitions and redemption history."

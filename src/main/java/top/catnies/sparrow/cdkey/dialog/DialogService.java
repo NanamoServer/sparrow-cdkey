@@ -70,7 +70,7 @@ public final class DialogService implements Listener {
                 future,
                 result -> {
                     if (this.closed || !player.isConnected() || result.status() == CdkeyRedeemResult.Status.LEFT) return;
-                    player.sendMessage(Messages.redeem(result.status()).colorIfAbsent(result.status() == CdkeyRedeemResult.Status.SUCCESS ? DialogKit.MINT : DialogKit.ROSE));
+                    player.sendMessage(Messages.redeem(result).colorIfAbsent(result.status() == CdkeyRedeemResult.Status.SUCCESS ? DialogKit.MINT : DialogKit.ROSE));
                 },
                 error -> {
                     this.logFailure(error);

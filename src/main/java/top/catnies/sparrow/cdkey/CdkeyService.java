@@ -9,7 +9,9 @@ import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import top.catnies.sparrow.cdkey.database.SqliteCdkeyStore;
+import top.catnies.sparrow.cdkey.hook.PlaceholderHook;
 import top.catnies.sparrow.cdkey.model.CdkeyActor;
+import top.catnies.sparrow.cdkey.model.CdkeyCondition;
 import top.catnies.sparrow.cdkey.model.CdkeyDefinition;
 import top.catnies.sparrow.cdkey.model.CdkeyKind;
 import top.catnies.sparrow.cdkey.model.CdkeyRedemption;
@@ -126,6 +128,8 @@ public final class CdkeyService {
                     long startedAt = System.currentTimeMillis();
                     CdkeyRedeemResult.Status rejection = this.conditions(player, definition.rules(), startedAt);
                     if (rejection != null) return new CdkeyDispatchResult(rejection, 0, List.of());
+                    CdkeyDispatchResult unmet = this.placeholderConditions(player, definition);
+                    if (unmet != null) return unmet;
                     return this.dispatchCommands(player, definition.rules(), startedAt);
                 },
                 MinecraftServer.getServer()::scheduleOnMain
@@ -189,6 +193,32 @@ public final class CdkeyService {
         if (rules.endsAt() != -1 && now >= rules.endsAt()) return CdkeyRedeemResult.Status.EXPIRED;
         if (!player.hasPermission(SparrowCdkeyPlugin.REDEEM_PERMISSION)) return CdkeyRedeemResult.Status.NO_PERMISSION;
         if (!rules.permission().isEmpty() && !player.hasPermission(rules.permission())) return CdkeyRedeemResult.Status.NO_PERMISSION;
+        return null;
+    }
+
+    // 按顺序检查变量条件, 返回第一条未满足的拒绝结果, 全部满足时为 null
+    @Nullable
+    private CdkeyDispatchResult placeholderConditions(@NotNull Player player, @NotNull CdkeyDefinition definition) {
+        List<CdkeyCondition> conditions = definition.rules().conditions();
+        if (conditions.isEmpty()) return null;
+        if (!PlaceholderHook.available()) {
+            SparrowCdkeyPlugin.instance().getLogger().warning("PlaceholderAPI is not enabled, rejected redemption of " + definition.identifier() + " for " + player.getUniqueId());
+            return new CdkeyDispatchResult(CdkeyRedeemResult.Status.UNAVAILABLE, 0, List.of());
+        }
+
+        for (int index = 0, size = conditions.size(); index < size; index++) {
+            CdkeyCondition condition = conditions.get(index);
+            String left = PlaceholderHook.resolve(player, condition.left());
+            String right = PlaceholderHook.resolve(player, condition.right());
+            // 变量没有值时, 任何运算符都算未满足
+            if (left == null || right == null) {
+                SparrowCdkeyPlugin.instance().getLogger().warning("Unresolved placeholder in condition of " + definition.identifier() + ": " + condition.text());
+                return new CdkeyDispatchResult(CdkeyRedeemResult.Status.CONDITION_NOT_MET, 0, List.of(), condition.reason());
+            }
+            if (!condition.test(left, right)) {
+                return new CdkeyDispatchResult(CdkeyRedeemResult.Status.CONDITION_NOT_MET, 0, List.of(), condition.reason());
+            }
+        }
         return null;
     }
 
@@ -590,7 +620,7 @@ public final class CdkeyService {
      * @param kind 定义种类
      * @param rules 管理表单提交的规则
      * @return 可交给存储的规则
-     * @throws IllegalArgumentException 时间, 额度, 权限长度或命令输入不合法时抛出
+     * @throws IllegalArgumentException 时间, 额度, 权限长度或命令输入不合法, 或填写了变量条件但 PlaceholderAPI 未启用时抛出
      */
     @NotNull
     private CdkeyRules normalizeRules(@NotNull CdkeyKind kind, @NotNull CdkeyRules rules) {
@@ -598,6 +628,7 @@ public final class CdkeyService {
         if (rules.totalLimit() < -1 || rules.playerLimit() < -1) throw new IllegalArgumentException("Usage limits must be -1 or nonnegative");
         String permission = rules.permission().strip();
         if (permission.codePointCount(0, permission.length()) > 256) throw new IllegalArgumentException("Permission node exceeds 256 code points");
+        if (!rules.conditions().isEmpty() && !PlaceholderHook.available()) throw new IllegalArgumentException("Conditions require PlaceholderAPI");
 
         // 输入长度包含换行和空白, 每个列表项可以是一段多行文本.
         long length = Math.max(0, rules.commands().size() - 1);
@@ -624,7 +655,8 @@ public final class CdkeyService {
                 rules.endsAt(),
                 kind == CdkeyKind.GIFT ? -1 : rules.totalLimit(),
                 kind == CdkeyKind.CODE ? 1 : rules.playerLimit(),
-                permission
+                permission,
+                rules.conditions()
         );
     }
 }
